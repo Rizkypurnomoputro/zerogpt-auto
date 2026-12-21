@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cek dokumen di ZeroGPT</title>
+<style>
+:root{--bg:#eef1f8;--card:#fff;--fg:#1b2340;--line:#cdd4e6;--ink:#24356b;--mark:#ffe45c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#10152a;--card:#1a2140;--fg:#e9ecf7;--line:#35406b;color-scheme:dark}}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 "Segoe UI",system-ui,sans-serif}
+header{background:var(--ink);color:#fff;padding:1.6rem 1.2rem 4rem;text-align:center}
+h1{margin:0;font-size:1.7rem}
+h1::after{content:"";display:block;width:8rem;height:.45rem;margin:.3rem auto 0;background:var(--mark);transform:rotate(-1.5deg)}
+main{max-width:36rem;margin:-2.8rem auto 2rem;padding:1.4rem;background:var(--card);border-radius:14px;box-shadow:0 8px 30px #0002}
+#drop{display:block;border:2px dashed var(--line);border-radius:10px;padding:1.8rem 1rem;text-align:center;cursor:pointer}
+#drop.over,#drop:hover,#drop:focus-within{border-color:var(--mark);background:#ffe45c22}
+input{font:inherit;max-width:100%}
+button,.btn{width:100%;box-sizing:border-box;font:600 1rem inherit;background:var(--mark);color:#1b2340;border:0;border-radius:8px;padding:.8rem;cursor:pointer;text-decoration:none;display:block;text-align:center}
+button:disabled{opacity:.5;cursor:wait}
+progress{width:100%;accent-color:#e5b800}
+#skor{font-size:3.6rem;font-weight:700;text-align:center}
+ul{list-style:none;padding:0}li{border-bottom:1px solid var(--line);padding:.4rem 0}
+mark{background:var(--mark);color:#1b2340}
+#v:not(:empty){max-height:22rem;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:0 1rem;margin-top:1rem}
+</style></head><body><header><h1>Cek dokumen di ZeroGPT</h1></header><main>
+<p>Unggah file Word. Kalimat yang ditandai ZeroGPT akan diberi warna kuning. Skor hanya perkiraan, bisa salah.</p>
+<form id="f"><label id="drop">Tarik file .docx ke sini, atau pilih<br><br><input type="file" name="file" accept=".docx" required></label>
+<p><button id="b">Cek dokumen</button></p></form>
+<p id="s" role="status"></p><progress id="bar" hidden></progress><div id="skor"></div><ul id="l"></ul><div id="u"></div><div id="v"></div>
+</main><script>
+const $ = id => document.getElementById(id);
+for (const ev of ['dragover','dragleave','drop']) $('drop').addEventListener(ev, e => {
+  e.preventDefault();
+  $('drop').classList.toggle('over', ev === 'dragover');
+  if (ev === 'drop') $('f').file.files = e.dataTransfer.files;
+});
+function selesai(pesan){ $('bar').hidden = true; $('s').textContent = pesan; $('b').disabled = false; }
+$('f').onsubmit = async e => {
+  e.preventDefault();
+  $('b').disabled = true; $('skor').textContent = $('u').innerHTML = ''; $('l').innerHTML = $('v').innerHTML = '';
+  $('s').textContent = 'Mengunggah…'; $('bar').hidden = false; $('bar').removeAttribute('value');
+  try {
+    const r = await fetch('/cek', {method:'POST', body:new FormData($('f'))});
+    const d = await r.json();
+    if (!r.ok) return selesai(d.error);
+    pantau(d.id);
+  } catch { selesai('Gagal mengunggah. Cek terminal.'); }
+};
+async function pantau(id){
+  try {
+    const j = await (await fetch('/status/' + id)).json();
+    $('l').replaceChildren(...j.parts.map(p => {
+      const li = document.createElement('li');
+      li.textContent = `Bagian ${p.no} (${p.chars} karakter): ` + (p.error || p.pct.toFixed(2) + '%');
+      return li;
+    }));
+    if (j.state === 'jalan') {
+      if (j.total) { $('bar').max = j.total; $('bar').value = j.parts.length; }
+      $('s').textContent = `Mengecek… ${j.parts.length} dari ${j.total || '?'} bagian selesai.`;
+      return setTimeout(() => pantau(id), 2000);
+    }
+    if (j.state === 'gagal') return selesai(j.error);
+    const ok = j.parts.filter(p => !p.error).length;
+    $('skor').textContent = j.overall.toFixed(2) + '% AI';
+    $('u').innerHTML = `<a class="btn" href="/unduh/${id}">Unduh hasil</a>`;
+    $('v').replaceChildren(...j.preview.map(runs => {
+      const p = document.createElement('p');
+      p.append(...runs.map(([teks, kuning]) => {
+        const el = document.createElement(kuning ? 'mark' : 'span');
+        el.textContent = teks;
+        return el;
+      }));
+      return p;
+    }));
+    selesai(`Selesai. ${ok} dari ${j.total} bagian terbaca.`);
+  } catch { selesai('Sambungan ke server putus.'); }
+}
+</script></body></html>
